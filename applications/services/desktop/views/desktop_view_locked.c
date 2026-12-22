@@ -158,6 +158,11 @@ static bool desktop_view_locked_input(InputEvent* event, void* context) {
     const bool pin_locked = model->pin_locked;
     view_commit_model(locked_view->view, is_changed);
 
+    if(is_changed) {
+        // Подсказка закрыта кнопкой до истечения таймера разблокировки.
+        locked_view->callback(DesktopLockedEventUpdate, locked_view->context);
+    }
+
     if(view_state == DesktopViewLockedStateUnlocked) {
         return false;
     } else if(view_state == DesktopViewLockedStateLocked && pin_locked) {

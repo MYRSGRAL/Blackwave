@@ -310,8 +310,11 @@ static void animation_manager_replace_current_animation(
     StorageAnimation* previous_animation = animation_manager->current_animation;
 
     const BubbleAnimation* animation = animation_storage_get_bubble_animation(storage_animation);
-    bubble_animation_view_set_animation(animation_manager->animation_view, animation, idle);
     const char* new_name = animation_storage_get_meta(storage_animation)->name;
+    // Эти предупреждения Dolphin включены в обычную ротацию фоновых анимаций.
+    const bool background = idle && strcmp(new_name, BAD_BATTERY_ANIMATION_NAME) &&
+                            strcmp(new_name, NO_SD_ANIMATION_NAME);
+    bubble_animation_view_set_animation(animation_manager->animation_view, animation, background);
     FURI_LOG_I(TAG, "Select \'%s\' animation", new_name);
     animation_manager->current_animation = storage_animation;
 
