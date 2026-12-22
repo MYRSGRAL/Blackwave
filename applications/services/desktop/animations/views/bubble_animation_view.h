@@ -45,10 +45,14 @@ void bubble_animation_view_set_interact_callback(
  *
  * @view                    bubble animation view instance
  * @new_bubble_animation    new animation to set
+ * @idle                    штатная фоновая анимация без уведомления
  */
 void bubble_animation_view_set_animation(
     BubbleAnimationView* view,
-    const BubbleAnimation* new_bubble_animation);
+    const BubbleAnimation* new_bubble_animation,
+    bool idle);
+
+void bubble_animation_view_set_blackwave_enabled(BubbleAnimationView* view, bool enabled);
 
 /**
  * Get view of bubble animation.

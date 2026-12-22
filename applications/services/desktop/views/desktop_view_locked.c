@@ -244,3 +244,10 @@ bool desktop_view_locked_is_locked_hint_visible(DesktopViewLocked* locked_view) 
     return view_state == DesktopViewLockedStateLockedHintShown ||
            view_state == DesktopViewLockedStateLocked;
 }
+
+bool desktop_view_locked_is_idle(DesktopViewLocked* locked_view) {
+    DesktopViewLockedModel* model = view_get_model(locked_view->view);
+    const bool idle = model->view_state == DesktopViewLockedStateUnlocked;
+    view_commit_model(locked_view->view, false);
+    return idle;
+}

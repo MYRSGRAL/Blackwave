@@ -58,13 +58,15 @@ struct AnimationManager {
     bool blocking_shown_sd_ok  : 1;
     bool levelup_pending       : 1;
     bool levelup_active        : 1;
+    bool main_scene_idle       : 1;
 };
 
 static StorageAnimation*
     animation_manager_select_idle_animation(AnimationManager* animation_manager);
 static void animation_manager_replace_current_animation(
     AnimationManager* animation_manager,
-    StorageAnimation* storage_animation);
+    StorageAnimation* storage_animation,
+    bool idle);
 static void animation_manager_start_new_idle(AnimationManager* animation_manager);
 static bool animation_manager_check_blocking(AnimationManager* animation_manager);
 static bool animation_manager_is_valid_idle_animation(
@@ -99,11 +101,20 @@ void animation_manager_set_interact_callback(
     animation_manager->interact_callback = callback;
 }
 
+void animation_manager_set_main_scene_idle(AnimationManager* animation_manager, bool idle) {
+    furi_assert(animation_manager);
+    animation_manager->main_scene_idle = idle;
+    bubble_animation_view_set_blackwave_enabled(
+        animation_manager->animation_view, idle && !animation_manager->dummy_mode);
+}
+
 void animation_manager_set_dummy_mode_state(AnimationManager* animation_manager, bool enabled) {
     furi_assert(animation_manager);
     // Prevent change of animations if mode is the same
     if(animation_manager->dummy_mode != enabled) {
         animation_manager->dummy_mode = enabled;
+        bubble_animation_view_set_blackwave_enabled(
+            animation_manager->animation_view, animation_manager->main_scene_idle && !enabled);
         animation_manager_start_new_idle(animation_manager);
     }
 }
@@ -227,7 +238,7 @@ static void animation_manager_start_new_idle(AnimationManager* animation_manager
     furi_assert(animation_manager);
 
     StorageAnimation* new_animation = animation_manager_select_idle_animation(animation_manager);
-    animation_manager_replace_current_animation(animation_manager, new_animation);
+    animation_manager_replace_current_animation(animation_manager, new_animation, true);
     const BubbleAnimation* bubble_animation =
         animation_storage_get_bubble_animation(animation_manager->current_animation);
     animation_manager->state = AnimationManagerStateIdle;
@@ -281,7 +292,7 @@ static bool animation_manager_check_blocking(AnimationManager* animation_manager
 
     if(blocking_animation) {
         furi_timer_stop(animation_manager->idle_animation_timer);
-        animation_manager_replace_current_animation(animation_manager, blocking_animation);
+        animation_manager_replace_current_animation(animation_manager, blocking_animation, false);
         /* no timer starting because this is blocking animation */
         animation_manager->state = AnimationManagerStateBlocked;
     }
@@ -293,12 +304,13 @@ static bool animation_manager_check_blocking(AnimationManager* animation_manager
 
 static void animation_manager_replace_current_animation(
     AnimationManager* animation_manager,
-    StorageAnimation* storage_animation) {
+    StorageAnimation* storage_animation,
+    bool idle) {
     furi_assert(storage_animation);
     StorageAnimation* previous_animation = animation_manager->current_animation;
 
     const BubbleAnimation* animation = animation_storage_get_bubble_animation(storage_animation);
-    bubble_animation_view_set_animation(animation_manager->animation_view, animation);
+    bubble_animation_view_set_animation(animation_manager->animation_view, animation, idle);
     const char* new_name = animation_storage_get_meta(storage_animation)->name;
     FURI_LOG_I(TAG, "Select \'%s\' animation", new_name);
     animation_manager->current_animation = storage_animation;
@@ -525,7 +537,7 @@ void animation_manager_load_and_continue_animation(AnimationManager* animation_m
         /* all blocked animations must be in flipper -> we can
          * always find blocking animation */
         furi_assert(restore_animation);
-        animation_manager_replace_current_animation(animation_manager, restore_animation);
+        animation_manager_replace_current_animation(animation_manager, restore_animation, false);
         animation_manager->state = AnimationManagerStateBlocked;
     } else if(animation_manager->state == AnimationManagerStateFreezedIdle) { //-V547
         /* check if we missed some system notifications, and set current_animation */
@@ -543,7 +555,7 @@ void animation_manager_load_and_continue_animation(AnimationManager* animation_m
                 bool valid = animation_manager_is_valid_idle_animation(manifest_info, &stats);
                 if(valid) {
                     animation_manager_replace_current_animation(
-                        animation_manager, restore_animation);
+                        animation_manager, restore_animation, true);
                     animation_manager->state = AnimationManagerStateIdle;
 
                     if(animation_manager->freezed_animation_time_left) {

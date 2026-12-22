@@ -1,5 +1,6 @@
 
 #include "../animation_manager.h"
+#include "blackwave.h"
 #include "bubble_animation_view.h"
 
 #include <furi_hal.h>
@@ -24,6 +25,8 @@ typedef struct {
     uint8_t active_shift;
     uint32_t active_ended_at;
     Icon* freeze_frame;
+    bool idle;
+    bool blackwave_enabled;
 } BubbleAnimationViewModel;
 
 struct BubbleAnimationView {
@@ -35,6 +38,27 @@ struct BubbleAnimationView {
 
 static void bubble_animation_activate(BubbleAnimationView* view, bool force);
 static void bubble_animation_activate_right_now(BubbleAnimationView* view);
+
+static bool bubble_animation_draws_blackwave(const BubbleAnimationViewModel* model) {
+    return model->current && !model->freeze_frame && model->idle && model->blackwave_enabled;
+}
+
+static uint32_t bubble_animation_blackwave_period(void) {
+    return furi_ms_to_ticks(1000 / BLACKWAVE_FPS);
+}
+
+static uint32_t bubble_animation_frame_period(const BubbleAnimationViewModel* model) {
+    if(bubble_animation_draws_blackwave(model)) {
+        return bubble_animation_blackwave_period();
+    }
+
+    if(!model->current || model->freeze_frame) {
+        return 0;
+    }
+
+    const uint8_t frame_rate = model->current->icon_animation.frame_rate;
+    return frame_rate ? 1000 / frame_rate : 0;
+}
 
 static uint8_t bubble_animation_get_frame_index(BubbleAnimationViewModel* model) {
     furi_assert(model);
@@ -67,6 +91,21 @@ static void bubble_animation_draw_callback(Canvas* canvas, void* model_) {
     }
 
     if(!animation) {
+        return;
+    }
+
+    if(bubble_animation_draws_blackwave(model)) {
+        DateTime time;
+        furi_hal_rtc_get_datetime(&time);
+        const uint32_t frame = furi_get_tick() / bubble_animation_blackwave_period();
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_xbm(
+            canvas,
+            0,
+            0,
+            BLACKWAVE_WIDTH,
+            BLACKWAVE_HEIGHT,
+            blackwave_render(time.hour, time.minute, frame));
         return;
     }
 
@@ -145,7 +184,7 @@ static void bubble_animation_activate(BubbleAnimationView* view, bool force) {
     furi_assert(view);
     bool activate = true;
     BubbleAnimationViewModel* model = view_get_model(view->view);
-    if(model->current == NULL) {
+    if(model->current == NULL || bubble_animation_draws_blackwave(model)) {
         activate = false;
     } else if(model->freeze_frame) {
         activate = false;
@@ -183,19 +222,12 @@ static void bubble_animation_activate(BubbleAnimationView* view, bool force) {
 static void bubble_animation_activate_right_now(BubbleAnimationView* view) {
     furi_assert(view);
 
-    uint8_t frame_rate = 0;
-
     BubbleAnimationViewModel* model = view_get_model(view->view);
     if(model->current && (model->current->active_frames > 0) && (!model->freeze_frame)) {
         model->current_frame = model->current->passive_frames;
         model->current_bubble = bubble_animation_pick_bubble(model, true);
-        frame_rate = model->current->icon_animation.frame_rate;
     }
     view_commit_model(view->view, true);
-
-    if(frame_rate) {
-        furi_timer_start(view->timer, 1000 / frame_rate);
-    }
 }
 
 static void bubble_animation_next_frame(BubbleAnimationViewModel* model) {
@@ -234,6 +266,12 @@ static void bubble_animation_timer_callback(void* context) {
     bool activate = false;
 
     BubbleAnimationViewModel* model = view_get_model(view->view);
+
+    // У Blackwave фаза зависит от системных тиков, скрытый фон прокручивать не нужно.
+    if(bubble_animation_draws_blackwave(model)) {
+        view_commit_model(view->view, true);
+        return;
+    }
 
     if(model->active_shift > 0) {
         activate = (--model->active_shift == 0);
@@ -292,14 +330,11 @@ static void bubble_animation_enter(void* context) {
     bubble_animation_activate(view, false);
 
     BubbleAnimationViewModel* model = view_get_model(view->view);
-    uint8_t frame_rate = 0;
-    if(model->current != NULL) {
-        frame_rate = model->current->icon_animation.frame_rate;
-    }
+    const uint32_t period = bubble_animation_frame_period(model);
     view_commit_model(view->view, false);
 
-    if(frame_rate) {
-        furi_timer_start(view->timer, 1000 / frame_rate);
+    if(period) {
+        furi_timer_start(view->timer, period);
     }
 }
 
@@ -349,13 +384,15 @@ void bubble_animation_view_set_interact_callback(
 
 void bubble_animation_view_set_animation(
     BubbleAnimationView* view,
-    const BubbleAnimation* new_animation) {
+    const BubbleAnimation* new_animation,
+    bool idle) {
     furi_assert(view);
     furi_assert(new_animation);
 
     BubbleAnimationViewModel* model = view_get_model(view->view);
     furi_assert(model);
     model->current = new_animation;
+    model->idle = idle;
 
     model->active_ended_at = furi_get_tick() - (model->current->active_cooldown * 1000);
     model->active_bubbles = 0;
@@ -372,9 +409,28 @@ void bubble_animation_view_set_animation(
     model->current_bubble = bubble_animation_pick_bubble(model, false);
     model->current_frame = 0;
     model->active_cycle = 0;
+    const uint32_t period = bubble_animation_frame_period(model);
     view_commit_model(view->view, true);
 
-    furi_timer_start(view->timer, 1000 / new_animation->icon_animation.frame_rate);
+    if(period) {
+        furi_timer_start(view->timer, period);
+    }
+}
+
+void bubble_animation_view_set_blackwave_enabled(BubbleAnimationView* view, bool enabled) {
+    furi_assert(view);
+
+    BubbleAnimationViewModel* model = view_get_model(view->view);
+    const bool was_visible = bubble_animation_draws_blackwave(model);
+    model->blackwave_enabled = enabled;
+    if(bubble_animation_draws_blackwave(model)) model->active_shift = 0;
+    const bool changed = was_visible != bubble_animation_draws_blackwave(model);
+    const uint32_t period = changed ? bubble_animation_frame_period(model) : 0;
+    view_commit_model(view->view, changed);
+
+    if(period) {
+        furi_timer_start(view->timer, period);
+    }
 }
 
 void bubble_animation_freeze(BubbleAnimationView* view) {
@@ -391,16 +447,16 @@ void bubble_animation_freeze(BubbleAnimationView* view) {
 
 void bubble_animation_unfreeze(BubbleAnimationView* view) {
     furi_assert(view);
-    uint8_t frame_rate;
-
     BubbleAnimationViewModel* model = view_get_model(view->view);
     furi_assert(model->freeze_frame);
     bubble_animation_release_frame(&model->freeze_frame);
     furi_assert(model->current);
-    frame_rate = model->current->icon_animation.frame_rate;
+    const uint32_t period = bubble_animation_frame_period(model);
     view_commit_model(view->view, true);
 
-    furi_timer_start(view->timer, 1000 / frame_rate);
+    if(period) {
+        furi_timer_start(view->timer, period);
+    }
     bubble_animation_activate(view, false);
 }
 
