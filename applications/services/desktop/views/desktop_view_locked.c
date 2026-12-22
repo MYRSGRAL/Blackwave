@@ -1,13 +1,10 @@
 #include <furi.h>
 
-#include <gui/elements.h>
-#include <gui/icon.h>
 #include <gui/view.h>
-
-#include <assets_icons.h>
 
 #include "../desktop_i.h"
 #include "desktop_view_locked.h"
+#include "desktop_status.h"
 
 #define DOOR_MOVING_INTERVAL_MS  (1000 / 16)
 #define LOCKED_HINT_TIMEOUT_MS   (1000)
@@ -15,9 +12,6 @@
 
 #define DOOR_OFFSET_START (-55)
 #define DOOR_OFFSET_END   (0)
-
-#define DOOR_L_FINAL_POS (0)
-#define DOOR_R_FINAL_POS (60)
 
 #define UNLOCK_CNT         (3)
 #define UNLOCK_RST_TIMEOUT (600)
@@ -59,15 +53,6 @@ void desktop_view_locked_set_callback(
 static void locked_view_timer_callback(void* context) {
     DesktopViewLocked* locked_view = context;
     locked_view->callback(DesktopLockedEventUpdate, locked_view->context);
-}
-
-static void desktop_view_locked_doors_draw(Canvas* canvas, DesktopViewLockedModel* model) {
-    int32_t offset = model->door_offset;
-    int32_t door_left_x = DOOR_L_FINAL_POS + offset;
-    int32_t door_right_x = DOOR_R_FINAL_POS - offset;
-    size_t height = icon_get_height(&I_DoorLeft_70x55);
-    canvas_draw_icon(canvas, door_left_x, canvas_height(canvas) - height, &I_DoorLeft_70x55);
-    canvas_draw_icon(canvas, door_right_x, canvas_height(canvas) - height, &I_DoorRight_70x55);
 }
 
 static bool desktop_view_locked_doors_move(DesktopViewLockedModel* model) {
@@ -113,26 +98,19 @@ void desktop_view_locked_update(DesktopViewLocked* locked_view) {
 }
 
 static void desktop_view_locked_draw(Canvas* canvas, void* model) {
-    DesktopViewLockedModel* m = model;
-    DesktopViewLockedState view_state = m->view_state;
-    canvas_set_color(canvas, ColorBlack);
-
-    if(view_state == DesktopViewLockedStateDoorsClosing) {
-        desktop_view_locked_doors_draw(canvas, m);
-        canvas_set_font(canvas, FontPrimary);
-        elements_multiline_text_framed(canvas, 42, 30 + STATUS_BAR_Y_SHIFT, "Locked");
-    } else if(view_state == DesktopViewLockedStateLockedHintShown) {
-        canvas_set_font(canvas, FontSecondary);
-        elements_bold_rounded_frame(canvas, 14, 2 + STATUS_BAR_Y_SHIFT, 99, 48);
-        elements_multiline_text(canvas, 65, 20 + STATUS_BAR_Y_SHIFT, "To unlock\npress:");
-        canvas_draw_icon(canvas, 65, 36 + STATUS_BAR_Y_SHIFT, &I_Pin_back_arrow_10x8);
-        canvas_draw_icon(canvas, 80, 36 + STATUS_BAR_Y_SHIFT, &I_Pin_back_arrow_10x8);
-        canvas_draw_icon(canvas, 95, 36 + STATUS_BAR_Y_SHIFT, &I_Pin_back_arrow_10x8);
-        canvas_draw_icon(canvas, 16, 7 + STATUS_BAR_Y_SHIFT, &I_WarningDolphin_45x42);
-        canvas_draw_dot(canvas, 17, 61);
-    } else if(view_state == DesktopViewLockedStateUnlockedHintShown) {
-        canvas_set_font(canvas, FontPrimary);
-        elements_multiline_text_framed(canvas, 42, 30 + STATUS_BAR_Y_SHIFT, "Unlocked");
+    const DesktopViewLockedModel* m = model;
+    switch(m->view_state) {
+    case DesktopViewLockedStateDoorsClosing:
+        desktop_status_draw(canvas, "LOCKED", 8 - m->door_offset);
+        break;
+    case DesktopViewLockedStateLockedHintShown:
+        desktop_status_draw(canvas, "BACK x3", 8);
+        break;
+    case DesktopViewLockedStateUnlockedHintShown:
+        desktop_status_draw(canvas, "UNLOCKED", 8);
+        break;
+    default:
+        break;
     }
 }
 
@@ -248,11 +226,4 @@ bool desktop_view_locked_is_locked_hint_visible(DesktopViewLocked* locked_view) 
     view_commit_model(locked_view->view, false);
     return view_state == DesktopViewLockedStateLockedHintShown ||
            view_state == DesktopViewLockedStateLocked;
-}
-
-bool desktop_view_locked_is_idle(DesktopViewLocked* locked_view) {
-    DesktopViewLockedModel* model = view_get_model(locked_view->view);
-    const bool idle = model->view_state == DesktopViewLockedStateUnlocked;
-    view_commit_model(locked_view->view, false);
-    return idle;
 }

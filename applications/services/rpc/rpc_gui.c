@@ -407,6 +407,9 @@ void* rpc_system_gui_alloc(RpcSession* session) {
     if(owner != RpcOwnerBle) {
         rpc_gui->icon = rpc_system_gui_get_owner_icon(owner);
         rpc_gui->rpc_session_active_viewport = view_port_alloc();
+        if(owner == RpcOwnerUsb) {
+            view_port_hide_in_compact_status(rpc_gui->rpc_session_active_viewport, true);
+        }
         view_port_set_width(rpc_gui->rpc_session_active_viewport, icon_get_width(rpc_gui->icon));
         view_port_draw_callback_set(
             rpc_gui->rpc_session_active_viewport, rpc_active_session_icon_draw_callback, rpc_gui);

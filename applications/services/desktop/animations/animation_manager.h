@@ -165,5 +165,3 @@ void animation_manager_load_and_continue_animation(AnimationManager* animation_m
  * @enabled              bool
  */
 void animation_manager_set_dummy_mode_state(AnimationManager* animation_manager, bool enabled);
-
-void animation_manager_set_main_scene_idle(AnimationManager* animation_manager, bool idle);

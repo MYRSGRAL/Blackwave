@@ -110,8 +110,6 @@ void desktop_scene_main_on_enter(void* context) {
     desktop_main_set_callback(main_view, desktop_scene_main_callback, desktop);
 
     view_dispatcher_switch_to_view(desktop->view_dispatcher, DesktopViewIdMain);
-    animation_manager_set_main_scene_idle(
-        desktop->animation_manager, desktop_view_locked_is_idle(desktop->locked_view));
 }
 
 bool desktop_scene_main_on_event(void* context, SceneManagerEvent event) {
@@ -242,8 +240,6 @@ bool desktop_scene_main_on_event(void* context, SceneManagerEvent event) {
 
         case DesktopLockedEventUpdate:
             desktop_view_locked_update(desktop->locked_view);
-            animation_manager_set_main_scene_idle(
-                desktop->animation_manager, desktop_view_locked_is_idle(desktop->locked_view));
             consumed = true;
             break;
 
@@ -258,7 +254,6 @@ bool desktop_scene_main_on_event(void* context, SceneManagerEvent event) {
 void desktop_scene_main_on_exit(void* context) {
     Desktop* desktop = (Desktop*)context;
 
-    animation_manager_set_main_scene_idle(desktop->animation_manager, false);
     animation_manager_set_new_idle_callback(desktop->animation_manager, NULL);
     animation_manager_set_check_callback(desktop->animation_manager, NULL);
     animation_manager_set_interact_callback(desktop->animation_manager, NULL);

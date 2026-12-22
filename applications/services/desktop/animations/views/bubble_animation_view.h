@@ -38,6 +38,18 @@ void bubble_animation_view_set_interact_callback(
     BubbleAnimationInteractCallback callback,
     void* context);
 
+typedef enum {
+    BubbleAnimationPresentationStock,
+    BubbleAnimationPresentationBackground,
+    BubbleAnimationPresentationCardReady,
+    BubbleAnimationPresentationCardMissing,
+    BubbleAnimationPresentationBatteryWarning,
+    BubbleAnimationPresentationCardError,
+    BubbleAnimationPresentationDatabaseMissing,
+    BubbleAnimationPresentationUpdateLink,
+    BubbleAnimationPresentationLevelUp,
+} BubbleAnimationPresentation;
+
 /**
  * Set new animation.
  * BubbleAnimation doesn't posses Bubble Animation object
@@ -45,12 +57,12 @@ void bubble_animation_view_set_interact_callback(
  *
  * @view                    bubble animation view instance
  * @new_bubble_animation    new animation to set
- * @idle                    штатная фоновая анимация без уведомления
+ * @presentation           оформление фоновой анимации или уведомления
  */
 void bubble_animation_view_set_animation(
     BubbleAnimationView* view,
     const BubbleAnimation* new_bubble_animation,
-    bool idle);
+    BubbleAnimationPresentation presentation);
 
 void bubble_animation_view_set_blackwave_enabled(BubbleAnimationView* view, bool enabled);
 
@@ -63,8 +75,7 @@ void bubble_animation_view_set_blackwave_enabled(BubbleAnimationView* view, bool
 View* bubble_animation_get_view(BubbleAnimationView* view);
 
 /**
- * Freeze current playing animation. Saves a frame to be shown
- * during next unfreeze called.
+ * Замораживает текущую анимацию, сохраняя вид фона на время загрузки.
  * bubble_animation_freeze() stops any reference to 'current' animation
  * so it can be freed. Therefore lock unfreeze should be preceeded with
  * new animation set.

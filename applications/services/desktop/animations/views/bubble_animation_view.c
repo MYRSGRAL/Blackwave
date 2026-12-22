@@ -1,5 +1,6 @@
 
 #include "../animation_manager.h"
+#include "../../views/desktop_status.h"
 #include "blackwave.h"
 #include "bubble_animation_view.h"
 
@@ -27,8 +28,10 @@ typedef struct {
     uint8_t active_shift;
     uint32_t active_ended_at;
     Icon* freeze_frame;
-    bool idle;
+    BubbleAnimationPresentation presentation;
+    BubbleAnimationPresentation frozen_presentation;
     bool blackwave_enabled;
+    bool frozen;
     uint8_t charge;
 } BubbleAnimationViewModel;
 
@@ -43,8 +46,15 @@ struct BubbleAnimationView {
 static void bubble_animation_activate(BubbleAnimationView* view, bool force);
 static void bubble_animation_activate_right_now(BubbleAnimationView* view);
 
+static BubbleAnimationPresentation
+    bubble_animation_presentation(const BubbleAnimationViewModel* model) {
+    if(model->frozen) return model->frozen_presentation;
+    if(!model->current || !model->blackwave_enabled) return BubbleAnimationPresentationStock;
+    return model->presentation;
+}
+
 static bool bubble_animation_draws_blackwave(const BubbleAnimationViewModel* model) {
-    return model->current && !model->freeze_frame && model->idle && model->blackwave_enabled;
+    return bubble_animation_presentation(model) != BubbleAnimationPresentationStock;
 }
 
 static uint32_t bubble_animation_blackwave_period(void) {
@@ -52,12 +62,10 @@ static uint32_t bubble_animation_blackwave_period(void) {
 }
 
 static uint32_t bubble_animation_frame_period(const BubbleAnimationViewModel* model) {
+    if(model->frozen || !model->current) return 0;
+
     if(bubble_animation_draws_blackwave(model)) {
         return bubble_animation_blackwave_period();
-    }
-
-    if(!model->current || model->freeze_frame) {
-        return 0;
     }
 
     const uint8_t frame_rate = model->current->icon_animation.frame_rate;
@@ -88,17 +96,8 @@ static void bubble_animation_draw_callback(Canvas* canvas, void* model_) {
     BubbleAnimationViewModel* model = model_;
     const BubbleAnimation* animation = model->current;
 
-    if(model->freeze_frame) {
-        uint8_t y_offset = canvas_height(canvas) - icon_get_height(model->freeze_frame);
-        canvas_draw_icon(canvas, 0, y_offset, model->freeze_frame);
-        return;
-    }
-
-    if(!animation) {
-        return;
-    }
-
-    if(bubble_animation_draws_blackwave(model)) {
+    const BubbleAnimationPresentation presentation = bubble_animation_presentation(model);
+    if(presentation != BubbleAnimationPresentationStock) {
         DateTime time;
         furi_hal_rtc_get_datetime(&time);
         const uint32_t frame = furi_get_tick() / bubble_animation_blackwave_period();
@@ -111,8 +110,28 @@ static void bubble_animation_draw_callback(Canvas* canvas, void* model_) {
             BLACKWAVE_WIDTH,
             BLACKWAVE_HEIGHT,
             blackwave_render(time.hour, time.minute, frame, model->charge));
+        static const char* const notices[] = {
+            [BubbleAnimationPresentationCardReady] = "SD READY  >",
+            [BubbleAnimationPresentationCardMissing] = "NO SD CARD",
+            [BubbleAnimationPresentationBatteryWarning] = "CHECK BATTERY",
+            [BubbleAnimationPresentationCardError] = "SD MOUNT FAILED  >",
+            [BubbleAnimationPresentationDatabaseMissing] = "NO SD DATABASE  >",
+            [BubbleAnimationPresentationUpdateLink] = "flipp.dev/upd  >",
+            [BubbleAnimationPresentationLevelUp] = "LEVEL UP  >",
+        };
+        if(presentation < COUNT_OF(notices) && notices[presentation]) {
+            desktop_status_draw(canvas, notices[presentation], 8);
+        }
         return;
     }
+
+    if(model->frozen) {
+        uint8_t y_offset = canvas_height(canvas) - icon_get_height(model->freeze_frame);
+        canvas_draw_icon(canvas, 0, y_offset, model->freeze_frame);
+        return;
+    }
+
+    if(!animation) return;
 
     furi_assert(model->current_frame < 255);
 
@@ -191,7 +210,7 @@ static void bubble_animation_activate(BubbleAnimationView* view, bool force) {
     BubbleAnimationViewModel* model = view_get_model(view->view);
     if(model->current == NULL || bubble_animation_draws_blackwave(model)) {
         activate = false;
-    } else if(model->freeze_frame) {
+    } else if(model->frozen) {
         activate = false;
     } else if(model->current->active_frames == 0) {
         activate = false;
@@ -228,7 +247,7 @@ static void bubble_animation_activate_right_now(BubbleAnimationView* view) {
     furi_assert(view);
 
     BubbleAnimationViewModel* model = view_get_model(view->view);
-    if(model->current && (model->current->active_frames > 0) && (!model->freeze_frame)) {
+    if(model->current && (model->current->active_frames > 0) && !model->frozen) {
         model->current_frame = model->current->passive_frames;
         model->current_bubble = bubble_animation_pick_bubble(model, true);
     }
@@ -272,6 +291,11 @@ static void bubble_animation_timer_callback(void* context) {
 
     BubbleAnimationViewModel* model = view_get_model(view->view);
 
+    if(model->frozen) {
+        view_commit_model(view->view, false);
+        return;
+    }
+
     // У Blackwave фаза зависит от системных тиков, скрытый фон прокручивать не нужно.
     if(bubble_animation_draws_blackwave(model)) {
         view_commit_model(view->view, true);
@@ -282,7 +306,7 @@ static void bubble_animation_timer_callback(void* context) {
         activate = (--model->active_shift == 0);
     }
 
-    if(!model->freeze_frame && !activate) {
+    if(!activate) {
         bubble_animation_next_frame(model);
     }
 
@@ -418,14 +442,14 @@ void bubble_animation_view_set_interact_callback(
 void bubble_animation_view_set_animation(
     BubbleAnimationView* view,
     const BubbleAnimation* new_animation,
-    bool idle) {
+    BubbleAnimationPresentation presentation) {
     furi_assert(view);
     furi_assert(new_animation);
 
     BubbleAnimationViewModel* model = view_get_model(view->view);
     furi_assert(model);
     model->current = new_animation;
-    model->idle = idle;
+    model->presentation = presentation;
 
     model->active_ended_at = furi_get_tick() - (model->current->active_cooldown * 1000);
     model->active_bubbles = 0;
@@ -471,8 +495,13 @@ void bubble_animation_freeze(BubbleAnimationView* view) {
 
     BubbleAnimationViewModel* model = view_get_model(view->view);
     furi_assert(model->current);
-    furi_assert(!model->freeze_frame);
-    model->freeze_frame = bubble_animation_clone_first_frame(&model->current->icon_animation);
+    furi_assert(!model->frozen);
+    // Рабочий стол снова виден, пока загрузчик восстанавливает фон после выхода.
+    model->frozen_presentation = bubble_animation_presentation(model);
+    if(model->frozen_presentation == BubbleAnimationPresentationStock) {
+        model->freeze_frame = bubble_animation_clone_first_frame(&model->current->icon_animation);
+    }
+    model->frozen = true;
     model->current = NULL;
     view_commit_model(view->view, false);
     furi_timer_stop(view->timer);
@@ -481,9 +510,10 @@ void bubble_animation_freeze(BubbleAnimationView* view) {
 void bubble_animation_unfreeze(BubbleAnimationView* view) {
     furi_assert(view);
     BubbleAnimationViewModel* model = view_get_model(view->view);
-    furi_assert(model->freeze_frame);
-    bubble_animation_release_frame(&model->freeze_frame);
+    furi_assert(model->frozen);
     furi_assert(model->current);
+    if(model->freeze_frame) bubble_animation_release_frame(&model->freeze_frame);
+    model->frozen = false;
     const uint32_t period = bubble_animation_frame_period(model);
     view_commit_model(view->view, true);
 

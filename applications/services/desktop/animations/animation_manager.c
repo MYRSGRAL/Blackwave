@@ -58,7 +58,6 @@ struct AnimationManager {
     bool blocking_shown_sd_ok  : 1;
     bool levelup_pending       : 1;
     bool levelup_active        : 1;
-    bool main_scene_idle       : 1;
 };
 
 static StorageAnimation*
@@ -101,20 +100,12 @@ void animation_manager_set_interact_callback(
     animation_manager->interact_callback = callback;
 }
 
-void animation_manager_set_main_scene_idle(AnimationManager* animation_manager, bool idle) {
-    furi_assert(animation_manager);
-    animation_manager->main_scene_idle = idle;
-    bubble_animation_view_set_blackwave_enabled(
-        animation_manager->animation_view, idle && !animation_manager->dummy_mode);
-}
-
 void animation_manager_set_dummy_mode_state(AnimationManager* animation_manager, bool enabled) {
     furi_assert(animation_manager);
     // Prevent change of animations if mode is the same
     if(animation_manager->dummy_mode != enabled) {
         animation_manager->dummy_mode = enabled;
-        bubble_animation_view_set_blackwave_enabled(
-            animation_manager->animation_view, animation_manager->main_scene_idle && !enabled);
+        bubble_animation_view_set_blackwave_enabled(animation_manager->animation_view, !enabled);
         animation_manager_start_new_idle(animation_manager);
     }
 }
@@ -311,10 +302,29 @@ static void animation_manager_replace_current_animation(
 
     const BubbleAnimation* animation = animation_storage_get_bubble_animation(storage_animation);
     const char* new_name = animation_storage_get_meta(storage_animation)->name;
-    // Эти предупреждения Dolphin включены в обычную ротацию фоновых анимаций.
-    const bool background = idle && strcmp(new_name, BAD_BATTERY_ANIMATION_NAME) &&
-                            strcmp(new_name, NO_SD_ANIMATION_NAME);
-    bubble_animation_view_set_animation(animation_manager->animation_view, animation, background);
+    // Уведомления сохраняют штатные таймеры и обработку кнопки «вправо».
+    static const struct {
+        const char* name;
+        BubbleAnimationPresentation presentation;
+    } notices[] = {
+        {SD_OK_ANIMATION_NAME, BubbleAnimationPresentationCardReady},
+        {NO_SD_ANIMATION_NAME, BubbleAnimationPresentationCardMissing},
+        {BAD_BATTERY_ANIMATION_NAME, BubbleAnimationPresentationBatteryWarning},
+        {BAD_SD_ANIMATION_NAME, BubbleAnimationPresentationCardError},
+        {NO_DB_ANIMATION_NAME, BubbleAnimationPresentationDatabaseMissing},
+        {URL_ANIMATION_NAME, BubbleAnimationPresentationUpdateLink},
+        {NEW_MAIL_ANIMATION_NAME, BubbleAnimationPresentationLevelUp},
+    };
+    BubbleAnimationPresentation presentation = idle ? BubbleAnimationPresentationBackground :
+                                                      BubbleAnimationPresentationStock;
+    for(size_t i = 0; i < COUNT_OF(notices); ++i) {
+        if(strcmp(new_name, notices[i].name) == 0) {
+            presentation = notices[i].presentation;
+            break;
+        }
+    }
+    bubble_animation_view_set_animation(
+        animation_manager->animation_view, animation, presentation);
     FURI_LOG_I(TAG, "Select \'%s\' animation", new_name);
     animation_manager->current_animation = storage_animation;
 
@@ -326,6 +336,7 @@ static void animation_manager_replace_current_animation(
 AnimationManager* animation_manager_alloc(void) {
     AnimationManager* animation_manager = malloc(sizeof(AnimationManager));
     animation_manager->animation_view = bubble_animation_view_alloc();
+    bubble_animation_view_set_blackwave_enabled(animation_manager->animation_view, true);
     animation_manager->view_stack = view_stack_alloc();
     View* animation_view = bubble_animation_get_view(animation_manager->animation_view);
     view_stack_add_view(animation_manager->view_stack, animation_view);
