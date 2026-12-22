@@ -373,12 +373,16 @@ BubbleAnimationView* bubble_animation_view_alloc(void) {
 
     // Запрос к сервису питания блокирующий, поэтому в GUI используем только снимок.
     Power* power = furi_record_open(RECORD_POWER);
+    BubbleAnimationViewModel* model = view_get_model(view->view);
+    model->charge = UINT8_MAX;
+    view_commit_model(view->view, false);
     view->power_subscription =
         furi_pubsub_subscribe(power_get_pubsub(power), bubble_animation_power_callback, view);
     PowerInfo info;
     power_get_info(power, &info);
-    BubbleAnimationViewModel* model = view_get_model(view->view);
-    model->charge = info.charge;
+    model = view_get_model(view->view);
+    // Пока ждали ответ, подписка могла уже получить более свежий уровень.
+    if(model->charge == UINT8_MAX) model->charge = info.charge;
     view_commit_model(view->view, false);
     furi_record_close(RECORD_POWER);
 
