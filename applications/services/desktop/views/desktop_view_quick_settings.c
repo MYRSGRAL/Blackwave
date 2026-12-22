@@ -1,7 +1,7 @@
 #include <furi.h>
 #include <math.h>
 #include <stddef.h>
-#include <gui/elements.h>
+#include <gui/canvas_i.h>
 #include <assets_icons.h>
 
 #include "../desktop_i.h"
@@ -20,9 +20,9 @@ typedef enum {
 } DesktopQuickSettingsIndex;
 
 // One page: two direct-adjust vertical sliders and a 2x3 toggle grid.
-#define DESKTOP_QUICK_SETTINGS_SLIDER_TOP    18
-#define DESKTOP_QUICK_SETTINGS_SLIDER_HEIGHT 43
-#define DESKTOP_QUICK_SETTINGS_SLIDER_WIDTH  17
+#define DESKTOP_QUICK_SETTINGS_SLIDER_TOP    17
+#define DESKTOP_QUICK_SETTINGS_SLIDER_HEIGHT 44
+#define DESKTOP_QUICK_SETTINGS_SLIDER_WIDTH  18
 
 static uint8_t desktop_quick_settings_level_from_value(float value) {
     return CLAMP(
@@ -83,39 +83,36 @@ static void desktop_quick_settings_button(
     Canvas* canvas,
     int x,
     int y,
-    int w,
-    int8_t text_dx,
     const char* label,
     bool on,
     bool selected) {
+    const unsigned w = 36;
     if(on) {
-        canvas_draw_rbox(canvas, x, y, w, 14, 3);
+        canvas_draw_rbox(canvas, x, y, w, 12, 2);
         canvas_set_color(canvas, ColorWhite);
     } else {
-        canvas_draw_rframe(canvas, x, y, w, 14, 3);
+        canvas_draw_rframe(canvas, x, y, w, 12, 2);
     }
-    canvas_draw_str_aligned(canvas, x + w / 2 + text_dx, y + 7, AlignCenter, AlignCenter, label);
+    canvas_draw_str_aligned(canvas, x + w / 2, y + 6, AlignCenter, AlignCenter, label);
     canvas_set_color(canvas, ColorBlack);
-    if(selected) elements_frame(canvas, x - 1, y - 1, w + 2, 15);
+    if(selected) canvas_draw_rframe(canvas, x - 2, y - 2, w + 4, 16, 3);
 }
 
 static void desktop_quick_settings_draw_callback(Canvas* canvas, void* model) {
     DesktopQuickSettingsViewModel* m = model;
     canvas_set_color(canvas, ColorBlack);
-    // Leave the clipped door art in place around the controls.
-    canvas_draw_icon(canvas, -58, STATUS_BAR_Y_SHIFT, &I_DoorLeft_70x55);
-    canvas_draw_icon(canvas, 117, STATUS_BAR_Y_SHIFT, &I_DoorRight_70x55);
+    canvas->compact_status_bar = true;
     canvas_set_font(canvas, FontSecondary);
     for(uint8_t i = 0; i < 2; ++i) {
-        const int x = 14 + 20 * i;
+        const int x = 3 + 22 * i;
         const int y = DESKTOP_QUICK_SETTINGS_SLIDER_TOP;
         const int w = DESKTOP_QUICK_SETTINGS_SLIDER_WIDTH;
         const int h = DESKTOP_QUICK_SETTINGS_SLIDER_HEIGHT;
         const uint8_t level = i == 0 ? m->brightness : m->volume;
         const int fill = ((h - 2) * level) / (DESKTOP_QUICK_SETTINGS_LEVELS - 1);
         const Icon* icon = i == 0 ? &I_Pin_star_7x7 : &I_Volup_8x6;
-        if(m->idx == i) elements_bold_rounded_frame(canvas, x - 1, y - 1, w + 1, h + 2);
-        canvas_draw_rframe(canvas, x, y, w, h, 4);
+        if(m->idx == i) canvas_draw_rframe(canvas, x - 2, y - 2, w + 4, h + 4, 3);
+        canvas_draw_rframe(canvas, x, y, w, h, 2);
         canvas_draw_icon(canvas, x + (w - icon_get_width(icon)) / 2, y + 6, icon);
         char text[4];
         if(level == 20) {
@@ -133,32 +130,14 @@ static void desktop_quick_settings_draw_callback(Canvas* canvas, void* model) {
         }
         canvas_set_color(canvas, ColorBlack);
     }
-    static const struct {
-        uint8_t x, y, width;
-        int8_t text_dx;
-        const char* text;
-    } buttons[] = {
-        {53, 17, 20, 0, "BT"},
-        {76, 17, 36, -1, "Dummy"},
-        {53, 33, 26, -1, "Vibro"},
-        {82, 33, 28, 0, "Mute"},
-        {53, 49, 25, 0, "Right"},
-        {81, 49, 34, 0, "Stealth"}};
+    const char* const buttons[] = {
+        "BT", "Dummy", "Vibro", "Mute", m->left_hand ? "Left" : "Right", "Stealth"};
     const bool states[] = {
         m->bluetooth, m->dummy, m->vibro, m->volume == 0, m->left_hand, m->stealth};
     for(size_t i = 0; i < COUNT_OF(buttons); ++i) {
         const unsigned index = DesktopQuickSettingsIndexBluetooth + i;
-        const char* label =
-            (index == DesktopQuickSettingsIndexHand && m->left_hand) ? "Left" : buttons[i].text;
         desktop_quick_settings_button(
-            canvas,
-            buttons[i].x,
-            buttons[i].y,
-            buttons[i].width,
-            buttons[i].text_dx,
-            label,
-            states[i],
-            m->idx == index);
+            canvas, 48 + 41 * (i % 2), 17 + 16 * (i / 2), buttons[i], states[i], m->idx == index);
     }
 }
 

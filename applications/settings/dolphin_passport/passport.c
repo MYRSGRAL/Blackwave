@@ -1,29 +1,18 @@
 #include <furi.h>
 #include <furi_hal_version.h>
 
+#include <gui/elements.h>
 #include <gui/gui.h>
 #include <dolphin/dolphin.h>
 #include <dolphin/helpers/dolphin_state.h>
 
-#include <assets_icons.h>
+#include <stdio.h>
 
-#define MOODS_TOTAL  3
-#define BUTTHURT_MAX 3
-
-static const Icon* const portrait_happy[BUTTHURT_MAX] = {
-    &I_passport_happy1_46x49,
-    &I_passport_happy2_46x49,
-    &I_passport_happy3_46x49};
-static const Icon* const portrait_ok[BUTTHURT_MAX] = {
-    &I_passport_okay1_46x49,
-    &I_passport_okay2_46x49,
-    &I_passport_okay3_46x49};
-static const Icon* const portrait_bad[BUTTHURT_MAX] = {
-    &I_passport_bad1_46x49,
-    &I_passport_bad2_46x49,
-    &I_passport_bad3_46x49};
-
-static const Icon* const* portraits[MOODS_TOTAL] = {portrait_happy, portrait_ok, portrait_bad};
+enum {
+    PassportMargin = 5,
+    PassportProfileX = 41,
+    PassportMaxLevel = 3,
+};
 
 static void input_callback(InputEvent* input, void* ctx) {
     FuriSemaphore* semaphore = ctx;
@@ -33,58 +22,81 @@ static void input_callback(InputEvent* input, void* ctx) {
     }
 }
 
-static void render_callback(Canvas* canvas, void* ctx) {
-    DolphinStats* stats = ctx;
-
-    char level_str[20];
-    char mood_str[32];
-    uint8_t mood = 0;
-
-    if(stats->butthurt <= 4) {
-        mood = 0;
-        snprintf(mood_str, 20, "Mood: Happy");
-    } else if(stats->butthurt <= 9) {
-        mood = 1;
-        snprintf(mood_str, 20, "Mood: Ok");
-    } else {
-        mood = 2;
-        snprintf(mood_str, 20, "Mood: Angry");
-    }
-
-    uint32_t xp_progress = 0;
-    uint32_t xp_to_levelup = dolphin_state_xp_to_levelup(stats->icounter);
-    uint32_t xp_for_current_level =
-        xp_to_levelup + dolphin_state_xp_above_last_levelup(stats->icounter);
-    if(stats->level == 3) {
-        xp_progress = 0;
-    } else {
-        xp_progress = xp_to_levelup * 64 / xp_for_current_level;
-    }
-
-    // multipass
-    canvas_draw_icon(canvas, 0, 0, &I_passport_left_6x46);
-    canvas_draw_icon(canvas, 0, 46, &I_passport_bottom_128x18);
-    canvas_draw_line(canvas, 6, 0, 125, 0);
-    canvas_draw_line(canvas, 127, 2, 127, 47);
-    canvas_draw_dot(canvas, 126, 1);
-
-    // portrait
-    furi_assert((stats->level > 0) && (stats->level <= 3));
-    canvas_draw_icon(canvas, 9, 5, portraits[mood][stats->level - 1]);
-    canvas_draw_line(canvas, 58, 16, 123, 16);
-    canvas_draw_line(canvas, 58, 30, 123, 30);
-    canvas_draw_line(canvas, 58, 44, 123, 44);
-
-    const char* my_name = furi_hal_version_get_name_ptr();
-    snprintf(level_str, 20, "Level: %hu", stats->level);
-    canvas_draw_str(canvas, 58, 12, my_name ? my_name : "Unknown");
-    canvas_draw_str(canvas, 58, 26, mood_str);
-    canvas_draw_str(canvas, 58, 40, level_str);
-
+static void passport_draw_lighthouse(Canvas* canvas) {
+    canvas_draw_box(canvas, 17, 15, 2, 2);
+    canvas_draw_box(canvas, 14, 17, 8, 2);
+    canvas_draw_box(canvas, 12, 19, 12, 2);
+    canvas_draw_frame(canvas, 13, 21, 10, 6);
+    canvas_draw_box(canvas, 11, 27, 14, 2);
+    canvas_draw_box(canvas, 13, 29, 10, 10);
+    canvas_draw_box(canvas, 10, 39, 16, 3);
     canvas_set_color(canvas, ColorWhite);
-    canvas_draw_box(canvas, 123 - xp_progress, 47, xp_progress + 1, 6);
+    canvas_draw_box(canvas, 17, 34, 2, 5);
     canvas_set_color(canvas, ColorBlack);
-    canvas_draw_line(canvas, 123, 47, 123, 52);
+    canvas_draw_line(canvas, 10, 23, 6, 21);
+    canvas_draw_line(canvas, 10, 25, 6, 27);
+    canvas_draw_line(canvas, 25, 23, 29, 21);
+    canvas_draw_line(canvas, 25, 25, 29, 27);
+    canvas_draw_line(canvas, 5, 44, 11, 44);
+    canvas_draw_line(canvas, 12, 43, 23, 43);
+    canvas_draw_line(canvas, 24, 44, 31, 44);
+}
+
+static void passport_draw_progress(Canvas* canvas, const DolphinStats* stats) {
+    const uint32_t earned = dolphin_state_xp_above_last_levelup(stats->icounter);
+    const uint32_t remaining = dolphin_state_xp_to_levelup(stats->icounter);
+    const uint64_t total = (uint64_t)earned + remaining;
+    const bool max_level = stats->level >= PassportMaxLevel;
+    const unsigned percent = max_level ? 100 : (total ? 100ULL * earned / total : 0);
+    const size_t width = canvas_width(canvas) - 2 * PassportMargin;
+    const size_t fill = (width - 2) * percent / 100;
+    char value[8];
+    snprintf(value, sizeof(value), "%u%%", percent);
+
+    canvas_set_font(canvas, FontSecondary);
+    canvas_draw_str(canvas, PassportMargin, 53, "XP");
+    canvas_draw_str_aligned(
+        canvas,
+        canvas_width(canvas) - PassportMargin,
+        53,
+        AlignRight,
+        AlignBottom,
+        max_level ? "MAX" : value);
+    canvas_draw_frame(canvas, PassportMargin, 55, width, 6);
+    if(fill) canvas_draw_box(canvas, PassportMargin + 1, 56, fill, 4);
+}
+
+static void render_callback(Canvas* canvas, void* ctx) {
+    const DolphinStats* stats = ctx;
+    const int32_t center = canvas_width(canvas) / 2;
+    const int32_t right = canvas_width(canvas) - PassportMargin;
+    const char* const heading = "BLACKWAVE";
+    canvas_set_color(canvas, ColorBlack);
+    canvas_set_font(canvas, FontPrimary);
+    const int32_t gap = (canvas_string_width(canvas, heading) + 1) / 2 + 5;
+    canvas_draw_str_aligned(canvas, center, 7, AlignCenter, AlignCenter, heading);
+    canvas_draw_line(canvas, PassportMargin, 7, center - gap, 7);
+    canvas_draw_line(canvas, center + gap, 7, right - 1, 7);
+    passport_draw_lighthouse(canvas);
+
+    const char* name = furi_hal_version_get_name_ptr();
+    if(!name || !*name) name = "Flipper Zero";
+    const size_t name_width = right - PassportProfileX;
+    if(canvas_string_width(canvas, name) <= name_width) {
+        canvas_draw_str(canvas, PassportProfileX, 27, name);
+    } else {
+        FuriString* fitted = furi_string_alloc_set_str(name);
+        elements_string_fit_width(canvas, fitted, name_width);
+        canvas_draw_str(canvas, PassportProfileX, 27, furi_string_get_cstr(fitted));
+        furi_string_free(fitted);
+    }
+
+    const char* mood = stats->butthurt <= 4 ? "Happy" : (stats->butthurt <= 9 ? "OK" : "Angry");
+    char state[24];
+    snprintf(state, sizeof(state), "Level %u / %s", (unsigned)stats->level, mood);
+    canvas_set_font(canvas, FontSecondary);
+    canvas_draw_str(canvas, PassportProfileX, 39, state);
+    passport_draw_progress(canvas, stats);
 }
 
 int32_t passport_app(void* p) {
