@@ -1,0 +1,185 @@
+#include <furi.h>
+#include <gui/scene_manager.h>
+
+#include "../desktop_i.h"
+#include "../views/desktop_view_quick_settings.h"
+#include "desktop_scene.h"
+#include <toolbox/saved_struct.h>
+#include <bt/bt_service/bt_settings_api_i.h>
+
+// The same short beep LCD & Notifications plays, so the new volume can be judged by ear.
+static const NotificationSequence sequence_volume_probe = {
+    &message_note_c5,
+    &message_delay_100,
+    &message_sound_off,
+    NULL,
+};
+
+#define DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_PATH    INT_PATH(".desktop-quick-settings-volume")
+#define DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_MAGIC   0xC8
+#define DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_VERSION 1
+
+// Scene state holds whether a value was touched but not written to storage yet.
+#define LEVEL_TO_VALUE(level) ((float)(level) / (DESKTOP_QUICK_SETTINGS_LEVELS - 1))
+
+#define DESKTOP_QUICK_SETTINGS_CLEAN 0
+#define DESKTOP_QUICK_SETTINGS_DIRTY 1
+
+// Skip the write only if the stored value is valid and unchanged.
+static void desktop_scene_quick_settings_save_restore_volume(uint8_t restore) {
+    uint8_t persisted = 0;
+    if(!saved_struct_load(
+           DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_PATH,
+           &persisted,
+           sizeof(persisted),
+           DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_MAGIC,
+           DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_VERSION) ||
+       persisted != restore) {
+        saved_struct_save(
+            DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_PATH,
+            &restore,
+            sizeof(restore),
+            DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_MAGIC,
+            DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_VERSION);
+    }
+}
+
+static void desktop_scene_quick_settings_callback(DesktopEvent event, void* context) {
+    Desktop* desktop = (Desktop*)context;
+    view_dispatcher_send_custom_event(desktop->view_dispatcher, event);
+}
+
+static void desktop_scene_quick_settings_save(Desktop* desktop) {
+    if(scene_manager_get_scene_state(desktop->scene_manager, DesktopSceneQuickSettings) ==
+       DESKTOP_QUICK_SETTINGS_CLEAN) {
+        return;
+    }
+    scene_manager_set_scene_state(
+        desktop->scene_manager, DesktopSceneQuickSettings, DESKTOP_QUICK_SETTINGS_CLEAN);
+    notification_message_save_settings(desktop->notification);
+}
+
+void desktop_scene_quick_settings_on_enter(void* context) {
+    Desktop* desktop = (Desktop*)context;
+
+    scene_manager_set_scene_state(
+        desktop->scene_manager, DesktopSceneQuickSettings, DESKTOP_QUICK_SETTINGS_CLEAN);
+    desktop_quick_settings_set_callback(
+        desktop->quick_settings, desktop_scene_quick_settings_callback, desktop);
+
+    uint8_t restore_volume = DESKTOP_QUICK_SETTINGS_DEFAULT_RESTORE_LEVEL;
+    if(!saved_struct_load(
+           DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_PATH,
+           &restore_volume,
+           sizeof(restore_volume),
+           DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_MAGIC,
+           DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_VERSION) ||
+       restore_volume == 0 || restore_volume >= DESKTOP_QUICK_SETTINGS_LEVELS) {
+        restore_volume = DESKTOP_QUICK_SETTINGS_DEFAULT_RESTORE_LEVEL;
+    }
+    Bt* bt = furi_record_open(RECORD_BT);
+    BtSettings settings;
+    bt_get_settings(bt, &settings);
+    furi_record_close(RECORD_BT);
+    desktop_quick_settings_reset(
+        desktop->quick_settings,
+        desktop->notification->settings.display_brightness,
+        desktop->notification->settings.speaker_volume,
+        desktop->notification->settings.vibro_on,
+        desktop->settings.dummy_mode,
+        settings.enabled,
+        furi_hal_rtc_is_flag_set(FuriHalRtcFlagHandOrient),
+        furi_hal_rtc_is_flag_set(FuriHalRtcFlagStealthMode),
+        restore_volume);
+
+    view_dispatcher_switch_to_view(desktop->view_dispatcher, DesktopViewIdQuickSettings);
+}
+
+bool desktop_scene_quick_settings_on_event(void* context, SceneManagerEvent event) {
+    Desktop* desktop = (Desktop*)context;
+    bool consumed = false;
+
+    if(event.type == SceneManagerEventTypeCustom) {
+        DesktopQuickSettingsViewModel state = {0};
+        if(event.event >= DesktopQuickSettingsEventBrightnessChanged &&
+           event.event <= DesktopQuickSettingsEventStealthChanged) {
+            state = desktop_quick_settings_snapshot(desktop->quick_settings);
+        }
+        const NotificationSequence* feedback = NULL;
+        bool save_now = false;
+        switch(event.event) {
+        case DesktopQuickSettingsEventBrightnessChanged:
+            desktop->notification->settings.display_brightness = LEVEL_TO_VALUE(state.brightness);
+            feedback = &sequence_display_backlight_force_on;
+            break;
+        case DesktopQuickSettingsEventVolumeChanged:
+            desktop->notification->settings.speaker_volume = LEVEL_TO_VALUE(state.volume);
+            feedback = &sequence_volume_probe;
+            break;
+        case DesktopQuickSettingsEventVibroChanged:
+            desktop->notification->settings.vibro_on = state.vibro;
+            feedback = &sequence_single_vibro;
+            save_now = true;
+            break;
+        case DesktopQuickSettingsEventDummyChanged:
+            desktop_set_dummy_mode_state(desktop, state.dummy);
+            consumed = true;
+            break;
+        case DesktopQuickSettingsEventBluetoothChanged: {
+            Bt* bt = furi_record_open(RECORD_BT);
+            BtSettings settings;
+            bt_get_settings(bt, &settings);
+            settings.enabled = state.bluetooth;
+            bt_set_settings(bt, &settings);
+            furi_record_close(RECORD_BT);
+            consumed = true;
+            break;
+        }
+        case DesktopQuickSettingsEventMuteChanged: {
+            const uint8_t restore = state.restore_volume;
+            desktop_scene_quick_settings_save_restore_volume(restore);
+            desktop->notification->settings.speaker_volume = LEVEL_TO_VALUE(state.volume);
+            // Stop notification audio without changing vibration or Stealth Mode.
+            feedback = &sequence_reset_sound;
+            save_now = true;
+            break;
+        }
+        case DesktopQuickSettingsEventHandChanged:
+            if(state.left_hand) {
+                furi_hal_rtc_set_flag(FuriHalRtcFlagHandOrient);
+            } else {
+                furi_hal_rtc_reset_flag(FuriHalRtcFlagHandOrient);
+            }
+            consumed = true;
+            break;
+        case DesktopQuickSettingsEventSave:
+            desktop_scene_quick_settings_save(desktop);
+            consumed = true;
+            break;
+        case DesktopQuickSettingsEventStealthChanged:
+            desktop_set_stealth_mode_state(desktop, state.stealth);
+            consumed = true;
+            break;
+        default:
+            break;
+        }
+        if(feedback) {
+            notification_message(desktop->notification, feedback);
+            scene_manager_set_scene_state(
+                desktop->scene_manager, DesktopSceneQuickSettings, DESKTOP_QUICK_SETTINGS_DIRTY);
+            if(save_now) desktop_scene_quick_settings_save(desktop);
+            consumed = true;
+        }
+    } else if(event.type == SceneManagerEventTypeBack) {
+        scene_manager_search_and_switch_to_previous_scene(
+            desktop->scene_manager, DesktopSceneMain);
+        consumed = true;
+    }
+
+    return consumed;
+}
+
+void desktop_scene_quick_settings_on_exit(void* context) {
+    Desktop* desktop = (Desktop*)context;
+    desktop_scene_quick_settings_save(desktop);
+}
