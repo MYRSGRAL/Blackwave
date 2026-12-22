@@ -358,6 +358,7 @@ static Desktop* desktop_alloc(void) {
 
     // Clock
     desktop->clock_viewport = view_port_alloc();
+    view_port_hide_in_compact_status(desktop->clock_viewport, true);
     view_port_set_width(desktop->clock_viewport, 25);
     view_port_draw_callback_set(desktop->clock_viewport, desktop_clock_draw_callback, desktop);
     view_port_enabled_set(desktop->clock_viewport, false);

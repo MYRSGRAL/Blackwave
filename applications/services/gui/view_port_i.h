@@ -15,6 +15,7 @@ struct ViewPort {
     // Set by view_port_draw(), cleared by view_port_update(): while something else covers this
     // view port, its update requests would repaint the view port on top of it instead
     bool was_drawn;
+    bool hide_in_compact_status;
     ViewPortOrientation orientation;
 
     uint8_t width;
@@ -26,6 +27,10 @@ struct ViewPort {
     ViewPortInputCallback input_callback;
     void* input_callback_context;
 };
+
+/** Учитывает видимость значка именно для текущего кадра. */
+bool view_port_is_visible(const ViewPort* view_port, bool compact_status);
+void view_port_hide_in_compact_status(ViewPort* view_port, bool hide);
 
 /** Set GUI reference.
  *

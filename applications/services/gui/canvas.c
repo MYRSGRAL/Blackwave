@@ -61,6 +61,7 @@ static void canvas_unlock(Canvas* canvas) {
 void canvas_reset(Canvas* canvas) {
     furi_check(canvas);
 
+    canvas->compact_status_bar = false;
     canvas_clear(canvas);
 
     canvas_set_color(canvas, ColorBlack);

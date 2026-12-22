@@ -98,7 +98,7 @@ static void gui_redraw_status_bar(Gui* gui, bool need_attention) {
     ViewPortArray_it(it, gui->layers[GuiLayerStatusBarRight]);
     while(!ViewPortArray_end_p(it) && right_used < GUI_STATUS_BAR_WIDTH) {
         ViewPort* view_port = *ViewPortArray_ref(it);
-        if(view_port_is_enabled(view_port)) {
+        if(view_port_is_visible(view_port, gui->canvas->compact_status_bar)) {
             width = view_port_get_width(view_port);
             if(!width) width = 8;
             // Recalculate next position
@@ -152,7 +152,7 @@ static void gui_redraw_status_bar(Gui* gui, bool need_attention) {
     ViewPortArray_it(it, gui->layers[GuiLayerStatusBarLeft]);
     while(!ViewPortArray_end_p(it) && (right_used + left_used) < GUI_STATUS_BAR_WIDTH) {
         ViewPort* view_port = *ViewPortArray_ref(it);
-        if(view_port_is_enabled(view_port)) {
+        if(view_port_is_visible(view_port, gui->canvas->compact_status_bar)) {
             width = view_port_get_width(view_port);
             if(!width) width = 8;
             // Prepare work area background

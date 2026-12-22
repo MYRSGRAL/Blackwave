@@ -94,6 +94,7 @@ ViewPort* view_port_alloc(void) {
     ViewPort* view_port = malloc(sizeof(ViewPort));
     view_port->orientation = ViewPortOrientationHorizontal;
     view_port->is_enabled = true;
+    view_port->hide_in_compact_status = false;
     // Let the first update through, before anything has had a chance to draw it
     view_port->was_drawn = true;
     view_port->mutex = furi_mutex_alloc(FuriMutexTypeRecursive);
@@ -155,11 +156,26 @@ void view_port_enabled_set(ViewPort* view_port, bool enabled) {
 }
 
 bool view_port_is_enabled(const ViewPort* view_port) {
+    return view_port_is_visible(view_port, false);
+}
+
+bool view_port_is_visible(const ViewPort* view_port, bool compact_status) {
     furi_check(view_port);
     furi_check(furi_mutex_acquire(view_port->mutex, FuriWaitForever) == FuriStatusOk);
-    bool is_enabled = view_port->is_enabled;
+    bool is_enabled = view_port->is_enabled &&
+                      !(compact_status && view_port->hide_in_compact_status);
     furi_check(furi_mutex_release(view_port->mutex) == FuriStatusOk);
     return is_enabled;
+}
+
+void view_port_hide_in_compact_status(ViewPort* view_port, bool hide) {
+    furi_check(view_port);
+    furi_check(furi_mutex_acquire(view_port->mutex, FuriWaitForever) == FuriStatusOk);
+    if(view_port->hide_in_compact_status != hide) {
+        view_port->hide_in_compact_status = hide;
+        if(view_port->gui) gui_update(view_port->gui);
+    }
+    furi_check(furi_mutex_release(view_port->mutex) == FuriStatusOk);
 }
 
 void view_port_draw_callback_set(ViewPort* view_port, ViewPortDrawCallback callback, void* context) {

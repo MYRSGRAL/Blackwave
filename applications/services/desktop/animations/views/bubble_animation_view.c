@@ -6,10 +6,12 @@
 #include <furi_hal.h>
 #include <furi.h>
 #include <gui/canvas.h>
+#include <gui/canvas_i.h>
 #include <gui/elements.h>
 #include <gui/view.h>
 #include <gui/icon_i.h>
 #include <input/input.h>
+#include <power/power_service/power.h>
 #include <stdint.h>
 #include <core/dangerous_defines.h>
 
@@ -27,11 +29,13 @@ typedef struct {
     Icon* freeze_frame;
     bool idle;
     bool blackwave_enabled;
+    uint8_t charge;
 } BubbleAnimationViewModel;
 
 struct BubbleAnimationView {
     View* view;
     FuriTimer* timer;
+    FuriPubSubSubscription* power_subscription;
     BubbleAnimationInteractCallback interact_callback;
     void* interact_callback_context;
 };
@@ -98,6 +102,7 @@ static void bubble_animation_draw_callback(Canvas* canvas, void* model_) {
         DateTime time;
         furi_hal_rtc_get_datetime(&time);
         const uint32_t frame = furi_get_tick() / bubble_animation_blackwave_period();
+        canvas->compact_status_bar = true;
         canvas_set_color(canvas, ColorBlack);
         canvas_draw_xbm(
             canvas,
@@ -105,7 +110,7 @@ static void bubble_animation_draw_callback(Canvas* canvas, void* model_) {
             0,
             BLACKWAVE_WIDTH,
             BLACKWAVE_HEIGHT,
-            blackwave_render(time.hour, time.minute, frame));
+            blackwave_render(time.hour, time.minute, frame, model->charge));
         return;
     }
 
@@ -344,6 +349,15 @@ static void bubble_animation_exit(void* context) {
     furi_timer_stop(view->timer);
 }
 
+static void bubble_animation_power_callback(const void* message, void* context) {
+    const PowerEvent* event = message;
+    if(event->type != PowerEventTypeBatteryLevelChanged) return;
+    BubbleAnimationView* view = context;
+    BubbleAnimationViewModel* model = view_get_model(view->view);
+    model->charge = event->data.battery_level;
+    view_commit_model(view->view, false);
+}
+
 BubbleAnimationView* bubble_animation_view_alloc(void) {
     BubbleAnimationView* view = malloc(sizeof(BubbleAnimationView));
     view->view = view_alloc();
@@ -357,11 +371,26 @@ BubbleAnimationView* bubble_animation_view_alloc(void) {
     view_set_enter_callback(view->view, bubble_animation_enter);
     view_set_exit_callback(view->view, bubble_animation_exit);
 
+    // Запрос к сервису питания блокирующий, поэтому в GUI используем только снимок.
+    Power* power = furi_record_open(RECORD_POWER);
+    view->power_subscription =
+        furi_pubsub_subscribe(power_get_pubsub(power), bubble_animation_power_callback, view);
+    PowerInfo info;
+    power_get_info(power, &info);
+    BubbleAnimationViewModel* model = view_get_model(view->view);
+    model->charge = info.charge;
+    view_commit_model(view->view, false);
+    furi_record_close(RECORD_POWER);
+
     return view;
 }
 
 void bubble_animation_view_free(BubbleAnimationView* view) {
     furi_assert(view);
+
+    Power* power = furi_record_open(RECORD_POWER);
+    furi_pubsub_unsubscribe(power_get_pubsub(power), view->power_subscription);
+    furi_record_close(RECORD_POWER);
 
     view_set_draw_callback(view->view, NULL);
     view_set_input_callback(view->view, NULL);

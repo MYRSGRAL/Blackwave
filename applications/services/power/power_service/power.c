@@ -3,6 +3,7 @@
 
 #include <furi.h>
 #include <furi_hal.h>
+#include <gui/canvas_i.h>
 
 #include <update_util/update_operation.h>
 #include <notification/notification_messages.h>
@@ -17,12 +18,52 @@
 #define POWER_VBUS_LOW_THRESHOLD   (4.0f)
 #define POWER_HEALTH_LOW_THRESHOLD (70U)
 
+static void power_draw_compact_percent(Canvas* canvas, uint8_t charge, bool charging) {
+    static const uint8_t glyphs[][6] = {
+        {6, 9, 9, 9, 9, 6},
+        {2, 6, 2, 2, 2, 7},
+        {14, 1, 1, 6, 8, 15},
+        {14, 1, 6, 1, 1, 14},
+        {2, 6, 10, 15, 2, 2},
+        {15, 8, 14, 1, 1, 14},
+        {6, 8, 14, 9, 9, 6},
+        {15, 1, 2, 4, 4, 4},
+        {6, 9, 6, 9, 9, 6},
+        {6, 9, 9, 7, 1, 6},
+        {25, 26, 4, 4, 11, 19}, // %
+    };
+    if(charge > 100) charge = 100;
+    const uint8_t symbols[] = {charge / 100, charge / 10 % 10, charge % 10, 10};
+    const unsigned first = charge == 100 ? 0 : (charge >= 10 ? 1 : 2);
+    unsigned left = 1 + (22 - (4 - first) * 5) / 2;
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_box(canvas, 1, 1, 22, 6);
+    if(charging) canvas_draw_box(canvas, 24, 3, 1, 2);
+    canvas_set_color(canvas, ColorWhite);
+    for(unsigned i = first; i < 4; ++i) {
+        unsigned width = i == 3 ? 5 : 4;
+        for(unsigned y = 0; y < 6; ++y) {
+            uint8_t row = glyphs[symbols[i]][y];
+            for(unsigned x = 0; x < width; ++x) {
+                if(row & (1U << (width - 1 - x))) canvas_draw_dot(canvas, left + x, y + 1);
+            }
+        }
+        left += width + 1;
+    }
+    canvas_set_color(canvas, ColorBlack);
+}
+
 static void power_draw_battery_callback(Canvas* canvas, void* context) {
     furi_assert(context);
     Power* power = context;
     canvas_draw_icon(canvas, 0, 0, &I_Battery_26x8);
 
     if(power->info.gauge_is_ok) {
+        if(canvas->compact_status_bar) {
+            power_draw_compact_percent(
+                canvas, power->info.charge, power->state == PowerStateCharging);
+            return;
+        }
         char batteryPercentile[4];
         snprintf(batteryPercentile, sizeof(batteryPercentile), "%d", power->info.charge);
         if((power->displayBatteryPercentage == DISPLAY_BATTERY_PERCENT) &&
