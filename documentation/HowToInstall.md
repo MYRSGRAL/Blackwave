@@ -1,3 +1,4 @@
+> **Blackwave** · [Установка и проверка версии](blackwave/guide.md). Каналы обновлений и релизы ниже устанавливают Unleashed.
 
 # Update firmware
 

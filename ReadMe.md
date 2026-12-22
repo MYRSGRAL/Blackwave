@@ -1,3 +1,18 @@
+# Blackwave для Flipper Zero
+
+Blackwave — форк [Unleashed `unlshd-098`](https://github.com/DarkFlippers/unleashed-firmware/tree/61c2ebf14d177128529fa8a1721f0302863a965e) для Flipper Zero F7.
+На главном экране крупные часы, заряд в процентах и море с маяком. Короткое нажатие **→** по умолчанию открывает профиль Passport. Нажмите **Назад**, чтобы вернуться к часам.
+
+- [Как пользоваться Blackwave, установить обновление и проверить версию](documentation/blackwave/guide.md)
+- [Как собрать прошивку и Passport](documentation/blackwave/build.md)
+- [Как проверять изменения на компьютере и на Flipper Zero](documentation/blackwave/testing.md)
+- [Как внести изменение и подготовить его к слиянию](CONTRIBUTING.md)
+
+**Для установки выбирайте пакет Blackwave.** Веб-установщик, ссылки на релизы и [журнал изменений](CHANGELOG.md) Unleashed относятся к исходному проекту. [Лицензия](LICENSE) и сведения об авторах сохранены.
+
+<details>
+<summary>Исходное описание Unleashed, авторы и ссылки проекта</summary>
+
 <h3 align="center">
     <a href="https://github.com/DarkFlippers/unleashed-firmware">
         <img src="https://github.com/user-attachments/assets/466c40d5-f6a1-444d-a235-d9026f7cd0ff" align="center" alt="Unleashed Firmware Logo" border="0">  
@@ -360,3 +375,5 @@ Also, pay attention to the `ReadMe.md` files inside those directories.
 [Official Icon Badge]: https://img.shields.io/badge/by_OFW-%23FF8200?style=flat-square
 [Author Icon Badge]: https://img.shields.io/badge/by_author-%23FFFF00?style=flat-square
 [None Icon Badge]: https://img.shields.io/badge/None-%23FF0000?style=flat-square
+
+</details>
