@@ -1,6 +1,7 @@
 #include "file_browser.h"
 #include "file_browser_worker.h"
 #include "file_browser_worker_i.h"
+#include "list_loading_i.h"
 
 #include <gui/elements.h>
 #include <assets_icons.h>
@@ -168,7 +169,6 @@ typedef struct {
 } FileBrowserModel;
 
 static const Icon* BrowserItemIcons[] = {
-    [BrowserItemTypeLoading] = &I_loading_10px,
     [BrowserItemTypeBack] = &I_back_10px,
     [BrowserItemTypeFolder] = &I_dir_10px,
     [BrowserItemTypeFile] = &I_unknown_10px,
@@ -580,18 +580,10 @@ static void browser_draw_frame(Canvas* canvas, uint16_t idx, bool scrollbar) {
         canvas, scrollbar ? 121 : 126, (Y_OFFSET + idx * FRAME_HEIGHT) + (FRAME_HEIGHT - 1));
 }
 
-static void browser_draw_loading(Canvas* canvas, FileBrowserModel* model) {
-    UNUSED(model);
-
-    uint8_t x = 128 / 2 - 24 / 2;
-    uint8_t y = 64 / 2 - 24 / 2;
-
-    canvas_draw_icon(canvas, x, y, &A_Loading_24);
-}
-
 static void browser_draw_list(Canvas* canvas, FileBrowserModel* model) {
-    uint32_t array_size = items_array_size(model->items);
     bool show_scrollbar = model->item_cnt > LIST_ITEMS;
+    bool has_file = false;
+    uint8_t loading_top = Y_OFFSET;
 
     FuriString* filename;
     filename = furi_string_alloc();
@@ -599,29 +591,21 @@ static void browser_draw_list(Canvas* canvas, FileBrowserModel* model) {
     for(uint32_t i = 0; i < MIN(model->item_cnt, LIST_ITEMS); i++) {
         int32_t idx = CLAMP((uint32_t)(i + model->list_offset), model->item_cnt, 0u);
 
-        BrowserItemType item_type;
-        uint8_t* custom_icon_data = NULL;
+        if(!browser_is_item_in_array(model, idx)) continue;
 
-        if(browser_is_item_in_array(model, idx)) {
-            BrowserItem_t* item = items_array_get(
-                model->items, CLAMP(idx - model->array_offset, (int32_t)(array_size - 1), 0));
-            item_type = item->type;
-            if(model->list_loading && item_type != BrowserItemTypeBack) {
-                furi_string_set(filename, "---");
-                item_type = BrowserItemTypeLoading;
-            } else {
-                furi_string_set(filename, item->display_name);
-                if(item_type == BrowserItemTypeFile) {
-                    custom_icon_data = item->custom_icon_data;
-                }
-            }
-        } else {
-            furi_string_set(filename, "---");
-            item_type = BrowserItemTypeLoading;
-        }
+        BrowserItem_t* item = items_array_get(model->items, idx - model->array_offset);
+        BrowserItemType item_type = item->type;
+        if(item_type == BrowserItemTypeLoading) continue;
+
+        const uint8_t* custom_icon_data =
+            item_type == BrowserItemTypeFile ? item->custom_icon_data : NULL;
 
         if(item_type == BrowserItemTypeBack) {
             furi_string_set(filename, ". .");
+            loading_top = Y_OFFSET + (i + 1) * FRAME_HEIGHT;
+        } else {
+            furi_string_set(filename, item->display_name);
+            has_file = true;
         }
 
         size_t scroll_counter = model->scroll_counter;
@@ -657,7 +641,9 @@ static void browser_draw_list(Canvas* canvas, FileBrowserModel* model) {
             (model->item_idx != idx));
     }
 
-    if(show_scrollbar) {
+    if(model->list_loading && !has_file && !model->folder_error) {
+        list_loading_draw(canvas, loading_top);
+    } else if(show_scrollbar) {
         elements_scrollbar_pos(
             canvas,
             126,
@@ -668,7 +654,7 @@ static void browser_draw_list(Canvas* canvas, FileBrowserModel* model) {
     }
 
     uint32_t folder_item_cnt = (model->is_root) ? (model->item_cnt) : (model->item_cnt - 1);
-    if(folder_item_cnt == 0) {
+    if(folder_item_cnt == 0 && (!model->list_loading || model->folder_error)) {
         canvas_set_color(canvas, ColorBlack);
         canvas_draw_str_aligned(
             canvas,
@@ -686,7 +672,7 @@ static void file_browser_view_draw_callback(Canvas* canvas, void* _model) {
     FileBrowserModel* model = _model;
 
     if(model->folder_loading) {
-        browser_draw_loading(canvas, model);
+        list_loading_draw(canvas, Y_OFFSET);
     } else {
         browser_draw_list(canvas, model);
     }

@@ -1,6 +1,7 @@
 #include "assets_icons.h"
 #include "toolbox/path.h"
 #include <furi.h>
+#include <gui/modules/list_loading_i.h>
 #include "archive_browser_view.h"
 #include "../helpers/archive_browser.h"
 
@@ -40,7 +41,6 @@ static const Icon* ArchiveItemIcons[] = {
     [ArchiveFileTypeUpdateManifest] = &I_update_10px,
     [ArchiveFileTypeFolder] = &I_dir_10px,
     [ArchiveFileTypeUnknown] = &I_unknown_10px,
-    [ArchiveFileTypeLoading] = &I_loading_10px,
     [ArchiveFileTypeJS] = &I_js_script_10px,
 };
 
@@ -302,47 +302,35 @@ static void archive_draw_frame(Canvas* canvas, uint16_t idx, bool scrollbar, boo
     canvas_draw_dot(canvas, scrollbar ? 121 : 126, (15 + idx * FRAME_HEIGHT) + 11);
 }
 
-static void archive_draw_loading(Canvas* canvas, ArchiveBrowserViewModel* model) {
-    furi_assert(model);
-
-    uint8_t x = 128 / 2 - 24 / 2;
-    uint8_t y = 64 / 2 - 24 / 2;
-
-    canvas_draw_icon(canvas, x, y, &A_Loading_24);
-}
-
 static void draw_list(Canvas* canvas, ArchiveBrowserViewModel* model) {
     furi_assert(model);
 
-    size_t array_size = files_array_size(model->files);
     bool scrollbar = model->item_cnt > 4;
+    bool has_file = false;
 
     for(uint32_t i = 0; i < MIN(model->item_cnt, MENU_ITEMS); ++i) {
-        FuriString* str_buf;
-        str_buf = furi_string_alloc();
         int32_t idx = CLAMP((uint32_t)(i + model->list_offset), model->item_cnt, 0u);
-        uint8_t x_offset = (model->move_fav && model->item_idx == idx) ? MOVE_OFFSET : 0;
+        if(!archive_is_item_in_array(model, idx)) continue;
 
-        ArchiveFileTypeEnum file_type = ArchiveFileTypeLoading;
+        ArchiveFile_t* file = files_array_get(model->files, idx - model->array_offset);
+        ArchiveFileTypeEnum file_type = file->type;
+        if(file_type == ArchiveFileTypeLoading) continue;
+
+        has_file = true;
+        FuriString* str_buf = furi_string_alloc();
+        uint8_t x_offset = (model->move_fav && model->item_idx == idx) ? MOVE_OFFSET : 0;
         uint8_t* custom_icon_data = NULL;
 
-        if(archive_is_item_in_array(model, idx)) {
-            ArchiveFile_t* file = files_array_get(
-                model->files, CLAMP(idx - model->array_offset, (int32_t)(array_size - 1), 0));
-            file_type = file->type;
-            if(file_type == ArchiveFileTypeApplication) {
-                if(file->custom_icon_data) {
-                    custom_icon_data = file->custom_icon_data;
-                    furi_string_set(str_buf, file->custom_name);
-                } else {
-                    file_type = ArchiveFileTypeUnknown;
-                    path_extract_filename(file->path, str_buf, archive_is_known_app(file->type));
-                }
+        if(file_type == ArchiveFileTypeApplication) {
+            if(file->custom_icon_data) {
+                custom_icon_data = file->custom_icon_data;
+                furi_string_set(str_buf, file->custom_name);
             } else {
+                file_type = ArchiveFileTypeUnknown;
                 path_extract_filename(file->path, str_buf, archive_is_known_app(file->type));
             }
         } else {
-            furi_string_set(str_buf, "---");
+            path_extract_filename(file->path, str_buf, archive_is_known_app(file->type));
         }
 
         size_t scroll_counter = model->scroll_counter;
@@ -379,7 +367,9 @@ static void draw_list(Canvas* canvas, ArchiveBrowserViewModel* model) {
         furi_string_free(str_buf);
     }
 
-    if(scrollbar) {
+    if(model->list_loading && !has_file) {
+        list_loading_draw(canvas, 15);
+    } else if(scrollbar) {
         elements_scrollbar_pos(canvas, 126, 15, 49, model->item_idx, model->item_cnt);
     }
 
@@ -451,8 +441,8 @@ static void archive_view_render(Canvas* canvas, void* mdl) {
     archive_render_status_bar(canvas, mdl);
 
     if(model->folder_loading) {
-        archive_draw_loading(canvas, model);
-    } else if(model->item_cnt > 0) {
+        list_loading_draw(canvas, 15);
+    } else if(model->item_cnt > 0 || model->list_loading) {
         draw_list(canvas, model);
     } else {
         canvas_draw_str_aligned(

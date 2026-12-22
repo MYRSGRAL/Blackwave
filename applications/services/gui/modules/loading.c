@@ -1,4 +1,5 @@
 #include "loading.h"
+#include "list_loading_i.h"
 
 #include <gui/icon_animation.h>
 #include <gui/elements.h>
@@ -37,11 +38,20 @@ typedef struct {
 #define LOADING_LABEL_BAR_SHIFT   ((LOADING_BAR_GAP + LOADING_BAR_HEIGHT) / 2)
 #define LOADING_LABEL_BAR_Y       (LOADING_LABEL_HALF_HEIGHT + LOADING_BAR_GAP)
 
+static void loading_draw_wave(Canvas* canvas, int32_t x, int32_t y) {
+    // Используем уже работающий таймер загрузчика, сохраняя период волны при смене вида.
+    const uint32_t step = furi_get_tick() / furi_ms_to_ticks(200);
+    loading_wave_draw(
+        canvas,
+        x + (LOADING_ICON_SIZE - LoadingWaveWidth) / 2,
+        y + (LOADING_ICON_SIZE - LoadingWaveHeight) / 2,
+        step);
+}
+
 static void loading_draw_label(Canvas* canvas, LoadingModel* model) {
     const uint8_t center_x = (LOADING_LABEL_LEFT + canvas_width(canvas)) / 2;
     const uint8_t icon_y = canvas_height(canvas) / 2 - LOADING_ICON_SIZE / 2;
-    canvas_draw_icon(canvas, LOADING_LABEL_ICON_X, icon_y, &A_Loading_24);
-    canvas_draw_icon_animation(canvas, LOADING_LABEL_ICON_X, icon_y, model->icon);
+    loading_draw_wave(canvas, LOADING_LABEL_ICON_X, icon_y);
 
     const uint8_t text_y =
         canvas_height(canvas) / 2 - (model->progress_shown ? LOADING_LABEL_BAR_SHIFT : 0);
@@ -75,9 +85,7 @@ static void loading_draw_callback(Canvas* canvas, void* _model) {
     const uint8_t block = model->progress_shown ? LOADING_BAR_BLOCK : LOADING_ICON_SIZE;
     const uint8_t y = canvas_height(canvas) / 2 - block / 2;
 
-    canvas_draw_icon(canvas, x, y, &A_Loading_24);
-
-    canvas_draw_icon_animation(canvas, x, y, model->icon);
+    loading_draw_wave(canvas, x, y);
 
     if(model->progress_shown) {
         elements_progress_bar(
